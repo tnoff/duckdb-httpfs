@@ -1,0 +1,68 @@
+name: Tag a release
+
+# Cuts the next release tag `v<DuckDB release>+oci.<n>` on main, which starts release.yml (build both targets,
+# publish to GitHub and the duckdb_extensions bucket). <n> is one more than the highest existing tag for the DuckDB
+# release in .duckdb-version, or the `build` input if given. Run it from main only.
+#
+# The tag is pushed with the CI App's token, not GITHUB_TOKEN: a push made with GITHUB_TOKEN does not trigger
+# other workflows, so release.yml would never start.
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: 'The <n> in v<DuckDB release>+oci.<n>; empty for the next one'
+        required: false
+        type: string
+
+concurrency:
+  group: tag
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    name: Tag
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Mint App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ secrets.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          fetch-depth: 0
+
+      - name: Create and push the tag
+        env:
+          BUILD: ${{ inputs.build }}
+        run: |
+          version=$(tr -d '[:space:]' < .duckdb-version)
+          if [[ -z "${BUILD}" ]]; then
+            last=$(git tag --list "v${version}+oci.*" | sed 's/.*+oci\.//' | sort -n | tail -1)
+            BUILD=$(( ${last:-0} + 1 ))
+          fi
+          if ! [[ "${BUILD}" =~ ^[0-9]+$ ]]; then
+            echo "::error::build must be a number, got '${BUILD}'"
+            exit 1
+          fi
+          tag="v${version}+oci.${BUILD}"
+          if git rev-parse -q --verify "refs/tags/${tag}" > /dev/null; then
+            echo "::error::${tag} already exists"
+            exit 1
+          fi
+          git config user.name "tnoff-ci[bot]"
+          git config user.email "tnoff-ci[bot]@users.noreply.github.com"
+          git tag -a "${tag}" -m "${tag}" "${GITHUB_SHA}"
+          git push origin "refs/tags/${tag}"
+          {
+            echo "### Tagged \`${tag}\`"
+            echo "Commit ${GITHUB_SHA}. The Release workflow starts from the tag."
+          } >> "${GITHUB_STEP_SUMMARY}"
