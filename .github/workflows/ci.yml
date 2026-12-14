@@ -3,7 +3,7 @@ name: CI
 # Pull-request checks for the fork. `CI result` is the one required status check (see tnoff/terraform
 # infra/repos.tf). Smaller than upstream's CI on purpose: upstream's pipeline builds every platform
 # for DuckDB's distribution and its integration tests need MinIO; the extension here is tested by
-# test/oci/ against a fake OCI server that verifies request signatures. See FORK.md.
+# test/unittest/oci/ against a mock OCI server that verifies request signatures. See FORK.md.
 
 on:
   pull_request:
@@ -29,14 +29,14 @@ jobs:
 
   secrets:
     name: Scan for secrets
-    uses: tnoff/github-workflows/.github/workflows/trufflehog.yml@b56606873ed2a7885779f3106a6beaeda4a30e28  # trufflehog-v1.0.3
+    uses: tnoff/github-workflows/.github/workflows/trufflehog.yml@dd119a7430da418835d5d6891130b5fc4951976b  # trufflehog-v1.0.4
 
   # The stable name for the ruleset to require; see the playball and terraform-provider-github forks.
   result:
     name: CI result
     if: always()
     needs: [build, contracts, secrets]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
