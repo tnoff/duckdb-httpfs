@@ -1,7 +1,7 @@
 name: Build
 
-# Reusable: builds the oci:// extension for each target in `targets` and tests the loadable
-# .duckdb_extension in the pip `duckdb` it was built for, which is how users load it. Called by ci.yml (one
+# Reusable: builds the oci:// extension for each target in `targets`, runs the oci:// tests, and runs them again
+# against the unpacked loadable .duckdb_extension, which is how users load it. Called by ci.yml (one
 # target, on pull requests) and release.yml (both). The build is the one this fork's FORK.md documents, run
 # here exactly as it is run locally: upstream's vcpkg + Makefile, with OVERRIDE_GIT_DESCRIBE set so the
 # extension is stamped with the release it was built for (a shallow checkout would stamp it a dev build,
@@ -62,9 +62,13 @@ jobs:
             VCPKG_TOOLCHAIN_PATH="$PWD/vcpkg/scripts/buildsystems/vcpkg.cmake" \
             make release
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: '3.13'
+      # The tests are Catch tests in test/unittest/oci/: a mock OCI server that verifies every request signature
+      # against its own reading of the signing string, and the filesystem run against it through DuckDB. They run
+      # here against the extension linked into the test binary.
+      - name: Build and run the oci:// tests
+        run: |
+          cmake --build build/release --target unittest_httpfs
+          build/release/test/unittest_httpfs "[oci]"
 
       # What ships is the gzip, named for its release and platform, as DuckDB's own distribution does. DuckDB
       # takes a loadable extension's entry point from its FILE NAME (everything before the first dot), so a
@@ -76,14 +80,14 @@ jobs:
           gzip -9 -c build/release/extension/httpfs/httpfs.duckdb_extension \
             > "dist/httpfs-$(cat .duckdb-version)-${{ matrix.arch }}.duckdb_extension.gz"
 
-      # Test the shipped bytes the way a user gets them: unpacked from the .gz, in the pip duckdb at exactly the
-      # release the extension was built for. Testing build/release/... instead would miss a bad name or a bad gzip.
+      # Test the shipped bytes the way a user gets them: unpacked from the .gz and loaded as a file. The same tests
+      # run again with OCI_SHIPPED_EXTENSION naming that file, so a bad name or a bad gzip fails to load here,
+      # which testing build/release/... or the linked copy would miss.
       - name: Test the staged artifact
         run: |
-          python3 -m pip install "duckdb==$(cut -c2- .duckdb-version)" cryptography
           mkdir unpacked
           gunzip -c dist/*.duckdb_extension.gz > unpacked/httpfs.duckdb_extension
-          python3 test/oci/run_oci_tests.py --extension unpacked/httpfs.duckdb_extension
+          OCI_SHIPPED_EXTENSION="$PWD/unpacked/httpfs.duckdb_extension" build/release/test/unittest_httpfs "[oci]"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
