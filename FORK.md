@@ -56,27 +56,24 @@ sha256sum -c SHA256SUMS --ignore-missing
 ## Installing from the bucket (no GitHub)
 
 The release job also publishes to a public Oracle bucket laid out as a DuckDB custom extension repository
-(`<DuckDB release>/<platform>/httpfs.duckdb_extension.gz`), which DuckDB downloads, unpacks and names correctly itself:
+(`<DuckDB release>/<platform>/httpfs.duckdb_extension.gz`). The URL for a release and platform is
 
-DuckDB itself only speaks plain http, and OCI serves this bucket over https only, so downloading from it needs an
-`httpfs` that is already loaded. Install the stock one first, use it to fetch the fork's (which replaces the stock file
-on disk), then load the fork from a **new connection**:
+    https://objectstorage.us-sanjose-1.oraclecloud.com/n/tnoff/b/duckdb_extensions/o/v2.0.1/linux_amd64/httpfs.duckdb_extension.gz
 
-```python
-import duckdb
-cfg = {"allow_unsigned_extensions": "true"}
-con = duckdb.connect(config=cfg)
-con.execute("INSTALL httpfs")         # stock, from DuckDB's repository: lets this connection use https
-con.execute("LOAD httpfs")
-con.execute("SET custom_extension_repository = 'https://objectstorage.us-sanjose-1.oraclecloud.com/n/tnoff/b/duckdb_extensions/o'")
-con.execute("FORCE INSTALL httpfs")   # the fork's, into ~/.duckdb/extensions/<release>/<platform>/
-con.close()
-con = duckdb.connect(config=cfg)      # new connection: the stock extension is still loaded in the old one
-con.execute("LOAD httpfs")            # now the fork
+so fetching it is a download and an unpack, as in "Using a release" below, with `curl` instead of `gh release download`:
+
+```bash
+mkdir -p ~/.cache/duckdb-httpfs/v2.0.1
+curl -fsSL https://objectstorage.us-sanjose-1.oraclecloud.com/n/tnoff/b/duckdb_extensions/o/v2.0.1/linux_amd64/httpfs.duckdb_extension.gz \
+  | gunzip > ~/.cache/duckdb-httpfs/v2.0.1/httpfs.duckdb_extension
 ```
 
-Without the first two steps the install fails with "Failed to install remote extension "httpfs" from url ...".
-Once installed, later connections only need `LOAD httpfs`.
+**Do not use DuckDB's own `SET custom_extension_repository` + `INSTALL` against it.** DuckDB downloads over plain http
+only and the bucket is https only, so the install fails with "Failed to install remote extension" unless the stock
+`httpfs` is loaded first; and once the stock library is loaded into a process it stays, so loading the fork's file at the
+same path in that process gives the stock extension and the `oci` secret type is missing ("Secret type "oci" not
+found"). (It works from two separate processes, the first installing and the second loading.)
+`scripts/archive_query.py` in tnoff/docker-apps does the download itself.
 
 The bucket is defined in tnoff/terraform (`duckdb_extensions` in `oci/oci.tf`, the writer in
 `oci/extension-publishers.tf`). Only this repo's `release` environment can write to it, with create and overwrite and no
