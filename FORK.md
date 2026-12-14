@@ -58,13 +58,25 @@ sha256sum -c SHA256SUMS --ignore-missing
 The release job also publishes to a public Oracle bucket laid out as a DuckDB custom extension repository
 (`<DuckDB release>/<platform>/httpfs.duckdb_extension.gz`), which DuckDB downloads, unpacks and names correctly itself:
 
+DuckDB itself only speaks plain http, and OCI serves this bucket over https only, so downloading from it needs an
+`httpfs` that is already loaded. Install the stock one first, use it to fetch the fork's (which replaces the stock file
+on disk), then load the fork from a **new connection**:
+
 ```python
 import duckdb
-con = duckdb.connect(config={"allow_unsigned_extensions": "true"})
-con.execute("SET custom_extension_repository = 'https://objectstorage.us-sanjose-1.oraclecloud.com/n/tnoff/b/duckdb_extensions/o'")
-con.execute("FORCE INSTALL httpfs")   # FORCE: replaces the stock httpfs; installs into ~/.duckdb/extensions/<release>/<platform>/
+cfg = {"allow_unsigned_extensions": "true"}
+con = duckdb.connect(config=cfg)
+con.execute("INSTALL httpfs")         # stock, from DuckDB's repository: lets this connection use https
 con.execute("LOAD httpfs")
+con.execute("SET custom_extension_repository = 'https://objectstorage.us-sanjose-1.oraclecloud.com/n/tnoff/b/duckdb_extensions/o'")
+con.execute("FORCE INSTALL httpfs")   # the fork's, into ~/.duckdb/extensions/<release>/<platform>/
+con.close()
+con = duckdb.connect(config=cfg)      # new connection: the stock extension is still loaded in the old one
+con.execute("LOAD httpfs")            # now the fork
 ```
+
+Without the first two steps the install fails with "Failed to install remote extension "httpfs" from url ...".
+Once installed, later connections only need `LOAD httpfs`.
 
 The bucket is defined in tnoff/terraform (`duckdb_extensions` in `oci/oci.tf`, the writer in
 `oci/extension-publishers.tf`). Only this repo's `release` environment can write to it, with create and overwrite and no
