@@ -1,6 +1,6 @@
 name: Tag a release
 
-# Cuts the next release tag `v<DuckDB release>+oci.<n>` on main, which starts release.yml (build both targets,
+# Cuts the next release tag `<.duckdb-version>+oci.<n>` (v2.0.1+oci.1) on main, which starts release.yml (build both targets,
 # publish to GitHub and the duckdb_extensions bucket). <n> is one more than the highest existing tag for the DuckDB
 # release in .duckdb-version, or the `build` input if given. Run it from main only.
 #
@@ -44,16 +44,17 @@ jobs:
         env:
           BUILD: ${{ inputs.build }}
         run: |
+          # .duckdb-version already starts with the v (v2.0.1), as release.yml expects
           version=$(tr -d '[:space:]' < .duckdb-version)
           if [[ -z "${BUILD}" ]]; then
-            last=$(git tag --list "v${version}+oci.*" | sed 's/.*+oci\.//' | sort -n | tail -1)
+            last=$(git tag --list "${version}+oci.*" | sed 's/.*+oci\.//' | sort -n | tail -1)
             BUILD=$(( ${last:-0} + 1 ))
           fi
           if ! [[ "${BUILD}" =~ ^[0-9]+$ ]]; then
             echo "::error::build must be a number, got '${BUILD}'"
             exit 1
           fi
-          tag="v${version}+oci.${BUILD}"
+          tag="${version}+oci.${BUILD}"
           if git rev-parse -q --verify "refs/tags/${tag}" > /dev/null; then
             echo "::error::${tag} already exists"
             exit 1
