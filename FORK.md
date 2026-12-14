@@ -33,7 +33,7 @@ querying the telemetry archive (tnoff/docker-apps#2050) with `scripts/archive_qu
   them to a GitHub release with `SHA256SUMS` and a build-provenance attestation. The tag is checked against
   `.duckdb-version`. It then copies the same files into the public `duckdb_extensions` bucket (below). A manual run
   builds and tests both targets and uploads them as workflow artifacts without publishing.
-- **Tag a release** (`tag.yml`, manual, main only): creates the next `v<DuckDB release>+oci.<n>` tag, pushed with the CI App's
+- **Tag a release** (`tag.yml`, manual, main only): creates the next `<DuckDB release>+oci.<n>` tag (`v2.0.1+oci.1`), pushed with the CI App's
   token so that `release.yml` starts. Run it with `gh workflow run tag.yml -R tnoff/duckdb-httpfs`.
 - **Upstream watch** (`upstream-watch.yml`, weekly): fails, and so pings Discord through `notify-failure.yml`, if
   upstream's release branch has commits past `.fork-base`, or if DuckDB's latest release is newer than `.duckdb-version`.
