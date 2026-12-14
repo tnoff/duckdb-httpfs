@@ -3,7 +3,7 @@ name: CI
 # Pull-request checks for the fork. `CI result` is the one required status check (see tnoff/terraform
 # infra/repos.tf). Smaller than upstream's CI on purpose: upstream's pipeline builds every platform
 # for DuckDB's distribution and its integration tests need MinIO; the extension here is tested by
-# test/oci/ against a fake OCI server that verifies request signatures. See FORK.md.
+# test/unittest/oci/ against a mock OCI server that verifies request signatures. See FORK.md.
 
 on:
   pull_request:

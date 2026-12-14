@@ -8,6 +8,7 @@ include_directories(${CMAKE_CURRENT_SOURCE_DIR})
 add_executable(unittest_httpfs EXCLUDE_FROM_ALL main.cpp)
 add_subdirectory(http)
 add_subdirectory(s3)
+add_subdirectory(oci)
 
 set_target_properties(unittest_httpfs PROPERTIES RUNTIME_OUTPUT_DIRECTORY
                                                  ${CMAKE_BINARY_DIR}/test)
