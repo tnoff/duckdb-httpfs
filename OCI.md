@@ -77,13 +77,20 @@ con.execute("LOAD '/path/to/httpfs.duckdb_extension'")
 ## Tests
 
 ```
-python3 test/oci/run_oci_tests.py [build/release/duckdb]
+cmake --build build/release --target unittest_httpfs
+build/release/test/unittest_httpfs "[oci]"
+OCI_SHIPPED_EXTENSION=/path/to/httpfs.duckdb_extension build/release/test/unittest_httpfs "[oci]"
 ```
 
-starts `test/oci/fake_oci_server.py`, which **verifies the signature of every request** with the public key (so the
-signing is checked against an independent implementation), and runs the filesystem against it: both credential kinds,
-the default-profile fallback, Parquet range reads, paged listings, `**` globs, hive partitions, keys with reserved
-and non-ASCII characters, and the errors. Needs the `cryptography` package.
+These are Catch tests in `test/unittest/oci/`, with the rest of upstream's C++ tests. `mock_oci_server.cpp` is an HTTP
+server that **verifies the signature of every request** with the public key, from its own reading of the signing
+string (so the signing is checked against an independent implementation, not against itself). The tests run the
+filesystem against it through DuckDB: both credential kinds, the default-profile fallback, Parquet range reads,
+paged listings, `**` globs, hive partitions, keys with reserved and non-ASCII characters, and the errors, plus the
+pure pieces (URL encoding, the signing string, profile and listing parsing, glob matching).
+
+The first form runs against the extension linked into the test binary. With `OCI_SHIPPED_EXTENSION` naming a
+loadable file the same tests load that file instead, which is how CI tests the unpacked release asset.
 
 ## Not done
 

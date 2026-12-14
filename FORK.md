@@ -18,15 +18,15 @@ querying the telemetry archive (tnoff/docker-apps#2050) with `scripts/archive_qu
 |---|---|
 | `src/oci/`, `src/include/oci/`: the `oci://` filesystem, request signing, the `oci` secret type | the feature. New files only; modelled on `hffs.cpp` (`hf://`) |
 | Registration lines in `src/httpfs_extension.cpp` and `src/CMakeLists.txt` | the only edits to upstream's files, so a rebase stays cheap |
-| `test/oci/`: a fake OCI server that verifies every signature, and the end-to-end tests | upstream's tests need MinIO; these need nothing but Python |
+| `test/unittest/oci/`: a mock OCI server that verifies every signature, and the tests (Catch, like upstream's `test/unittest/`) | upstream's tests need MinIO; these need nothing but a build |
 | `OCI.md`, `FORK.md`, `catalog-info.yaml`, `renovate.json`, `.fork-base`, `.duckdb-version`, `.fork-branch` | docs and fleet conventions |
 | Own `ci.yml`, `build.yml`, `release.yml`, `upstream-watch.yml`, `scheduled.yml`, `mirror.yml`, `notify-failure.yml` | fleet conventions. Upstream's workflows (the DuckDB distribution pipeline, MinIO integration tests, the `*-forward` relays) are removed: they are specific to DuckDB's org and infrastructure |
 | `main` is upstream's **`v2.0-cyanoptera`** branch plus the above, **not** upstream's `main` | an extension only loads into the exact DuckDB release it was built for, and `main` is the unreleased development line. When DuckDB moves to a new minor release the base moves to that release branch |
 
 ## Workflows
 
-- **CI** (`ci.yml`, pull requests): builds the extension on linux_amd64 and runs `test/oci/` against the **loadable
-  extension in the pip `duckdb` it was built for** (the way users load it), plus a secret scan and the fleet's workflow
+- **CI** (`ci.yml`, pull requests): builds the extension on linux_amd64 and runs `test/unittest/oci/`, first against the linked
+  extension and then against the **unpacked loadable file** (the way users load it), plus a secret scan and the fleet's workflow
   contract check. `CI result` aggregates them and is the one required check. A cold build takes about an hour;
   ccache and vcpkg's binary cache make later ones much shorter.
 - **Release** (`release.yml`): pushing a tag `v<DuckDB release>+oci.<n>` builds linux_amd64 and linux_arm64 and publishes
