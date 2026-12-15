@@ -17,7 +17,8 @@ metadata:
     native API, signed with the operator's own ~/.oci/config profile (API key or session token), so
     no S3 customer secret key is needed. Built for one exact DuckDB release (see .duckdb-version)
     and published as unsigned loadable extensions for linux_amd64 and linux_arm64 on this repo's
-    releases. Used by docker-apps' scripts/archive_query.py to query the telemetry archive.
+    releases and, from the same release job, to the public duckdb_extensions bucket, which
+    docker-apps' scripts/archive_query.py downloads from to query the telemetry archive.
   tags:
     - duckdb
     - cpp
@@ -32,7 +33,10 @@ spec:
   type: library
   owner: group:default/admin
   lifecycle: production
+  system: monitoring
   dependsOn:
+    # Written by the release job (tnoff/terraform oci/extension-publishers.tf).
+    - resource:default/duckdb-extensions-bucket
     # ci.yml (trufflehog, check-workflow-contracts), scheduled.yml (renovate, branch-cleanup),
     # mirror.yml (mirror-dispatch) and notify-failure.yml (discord-notify) call tnoff/github-workflows
     # reusable workflows at a pinned SHA.
