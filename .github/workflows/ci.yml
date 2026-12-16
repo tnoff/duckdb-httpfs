@@ -22,7 +22,7 @@ jobs:
   #
   #   code       anything that is not known prose. A deny-list on purpose: this tree is upstream's plus ours, and a
   #              merge from upstream can add files anywhere, so only files known to be prose let a PR skip the
-  #              build. Prose: the root *.md pages, docs/, techdocs/, mkdocs.yml, catalog-info.yaml, renovate.json
+  #              build. Prose: the root *.md pages, docs/*.md, techdocs/*.md, mkdocs.yml, catalog-info.yaml, renovate.json
   #              and the two upstream-watch markers (.fork-base, .fork-branch).
   #   workflows  .github/
   #
@@ -64,7 +64,7 @@ jobs:
             workflows=true
           else
             if printf '%s\n' "${FILES}" \
-                | grep -vqE '^([^/]+\.md|docs/.*|techdocs/.*|mkdocs\.yml|catalog-info\.yaml|renovate\.json|\.fork-base|\.fork-branch)$'; then
+                | grep -vqE '^([^/]+\.md|docs/.*\.md|techdocs/.*\.md|mkdocs\.yml|catalog-info\.yaml|renovate\.json|\.fork-base|\.fork-branch)$'; then
               code=true
             fi
             if printf '%s\n' "${FILES}" | grep -qE '^\.github/'; then
