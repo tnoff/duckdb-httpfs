@@ -1,0 +1,96 @@
+name: CD
+
+# Runs on every push to the default branch: tells fleet-mirror to push the repo to its GitLab copy and publishes the
+# TechDocs when the docs changed. It replaces mirror.yml and adds the TechDocs publish.
+#
+# Releases are NOT here. A release is a tag, cut by hand with tag.yml and built by release.yml, because the extension
+# is built for one exact DuckDB release and a merge to main is not a release. tag.yml also asks the mirror to push the
+# new tag, which the old mirror.yml did by listening for tag pushes.
+#
+# What runs depends on what the push changed (see the `scope` step): the TechDocs job only when the docs changed, and
+# the mirror on every push.
+
+on:
+  push:
+    branches:
+      - main
+
+# One run at a time, none cancelled.
+concurrency:
+  group: cd
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    name: Scope and mirror
+    runs-on: ubuntu-26.04
+    outputs:
+      docs: ${{ steps.scope.outputs.docs }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A job cannot filter on `paths:`, so decide here. A push whose previous head is not in the clone (a force push)
+      # does everything.
+      #
+      #   docs  techdocs/, mkdocs.yml, catalog-info.yaml or a root page techdocs/ symlinks to (FORK.md, OCI.md)
+      #         changed: publish the TechDocs.
+      - name: Scope of the push
+        id: scope
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          docs=true
+          if git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            files="$(git diff --name-only "${BEFORE}" "${AFTER}")"
+            docs=false
+            if printf '%s\n' "${files}" | grep -qE '^(techdocs/|mkdocs\.yml$|catalog-info\.yaml$|FORK\.md$|OCI\.md$)'; then
+              docs=true
+            fi
+          fi
+          echo "docs: ${docs}"
+          echo "docs=${docs}" >> "$GITHUB_OUTPUT"
+
+      # Ask fleet-mirror (tnoff/github-workflows) to push this repo to its GitLab copy now, instead of at the next
+      # hourly sweep, which still runs and backstops a dropped dispatch. The GitLab token lives on github-workflows
+      # only, so this holds nothing but the tnoff-ci App credentials. It never fails a merge (fail_on_error defaults
+      # false).
+      - name: Mirror to GitLab
+        if: ${{ !cancelled() }}
+        uses: tnoff/github-workflows/actions/mirror-dispatch@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-mirror-dispatch-v1.0.0
+        with:
+          app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
+          app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
+  # Builds this repo's mkdocs.yml + techdocs/ with @techdocs/cli and publishes to the S3-compatible TechDocs bucket.
+  # The backstage backend runs with techdocs.builder: external because it has no Docker, so something else has to build
+  # and publish -- see docker-apps + tnoff/backstage#20.
+  #
+  # Publishes with a short-lived OCI token from this job's GitHub OIDC identity, not a stored S3 key
+  # (tnoff/terraform#217). OCI maps this repo's push to main to the user that may write only its own
+  # default/component/ prefix in the TechDocs bucket (tnoff/terraform oci/techdocs-publishers.tf). That is a different
+  # user from the release job's, which is keyed on the `release` environment and writes the extensions bucket.
+  techdocs:
+    name: Publish TechDocs
+    needs: mirror
+    if: needs.mirror.outputs.docs == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: tnoff/github-workflows/.github/workflows/techdocs-publish-oidc.yml@717d50d682ec44c1e8a7b73e18f12a90735cc4d8  # techdocs-publish-oidc-v1.1.2
+    with:
+      entity_ref: default/Component/duckdb-httpfs
+      techdocs_bucket_name: backstage_techdocs
+      oidc_exchange_domain_url: ${{ vars.OIDC_EXCHANGE_DOMAIN_URL }}
+      oidc_exchange_client_id: ${{ vars.OIDC_EXCHANGE_CLIENT_ID }}
+    secrets:
+      oidc_exchange_client_secret: ${{ secrets.OIDC_EXCHANGE_CLIENT_SECRET }}
+      oci_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}

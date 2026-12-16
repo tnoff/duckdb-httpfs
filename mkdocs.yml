@@ -1,0 +1,12 @@
+site_name: 'duckdb-httpfs'
+site_description: "Fork of DuckDB's httpfs extension with an oci:// filesystem for Oracle Object Storage"
+
+# docs/ is ignored by this repo's .gitignore (inherited from upstream), so the site has its own directory.
+docs_dir: techdocs
+
+nav:
+  - Home: index.md
+  - OCI filesystem: OCI.md
+
+plugins:
+  - techdocs-core
