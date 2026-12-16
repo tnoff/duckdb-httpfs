@@ -20,28 +20,35 @@ querying the telemetry archive (tnoff/docker-apps#2050) with `scripts/archive_qu
 | Registration lines in `src/httpfs_extension.cpp` and `src/CMakeLists.txt` | the only edits to upstream's files, so a rebase stays cheap |
 | `test/unittest/oci/`: a mock OCI server that verifies every signature, and the tests (Catch, like upstream's `test/unittest/`) | upstream's tests need MinIO; these need nothing but a build |
 | `OCI.md`, `FORK.md`, `catalog-info.yaml`, `renovate.json`, `.fork-base`, `.duckdb-version`, `.fork-branch` | docs and fleet conventions |
-| Own `ci.yml`, `build.yml`, `release.yml`, `upstream-watch.yml`, `scheduled.yml`, `mirror.yml`, `notify-failure.yml` | fleet conventions. Upstream's workflows (the DuckDB distribution pipeline, MinIO integration tests, the `*-forward` relays) are removed: they are specific to DuckDB's org and infrastructure |
+| Own `ci.yml`, `cd.yml`, `build.yml`, `release.yml`, `tag.yml`, `scheduled.yml`, `notify-failure.yml` | fleet conventions. Upstream's workflows (the DuckDB distribution pipeline, MinIO integration tests, the `*-forward` relays) are removed: they are specific to DuckDB's org and infrastructure |
 | `main` is upstream's **`v2.0-cyanoptera`** branch plus the above, **not** upstream's `main` | an extension only loads into the exact DuckDB release it was built for, and `main` is the unreleased development line. When DuckDB moves to a new minor release the base moves to that release branch |
 
 ## Workflows
 
 - **CI** (`ci.yml`, pull requests): builds the extension on linux_amd64 and runs `test/unittest/oci/`, first against the linked
   extension and then against the **unpacked loadable file** (the way users load it), plus a secret scan and the fleet's workflow
-  contract check. `CI result` aggregates them and is the one required check. A cold build takes about an hour;
+  contract check. `CI result` aggregates them and is the one required check. A change filter skips the build for a PR that
+  touches only prose (the root `*.md` pages, `docs/`, `techdocs/`, `mkdocs.yml`, `catalog-info.yaml`, `renovate.json` and the
+  `.fork-base` / `.fork-branch` markers); the secret scan always runs. A cold build takes about an hour;
   ccache and vcpkg's binary cache make later ones much shorter.
+- **CD** (`cd.yml`, push to `main`): asks fleet-mirror to push to the GitLab copy and publishes these pages to Backstage
+  TechDocs when `techdocs/`, `mkdocs.yml`, `catalog-info.yaml`, `FORK.md` or `OCI.md` changed. It does not release: a merge
+  to `main` is not a release, because the extension is built for one exact DuckDB release.
 - **Release** (`release.yml`): pushing a tag `v<DuckDB release>+oci.<n>` builds linux_amd64 and linux_arm64 and publishes
   them to a GitHub release with `SHA256SUMS` and a build-provenance attestation. The tag is checked against
   `.duckdb-version`. It then copies the same files into the public `duckdb_extensions` bucket (below). A manual run
   builds and tests both targets and uploads them as workflow artifacts without publishing.
 - **Tag a release** (`tag.yml`, manual, main only): creates the next `<DuckDB release>+oci.<n>` tag (`v2.0.1+oci.1`), pushed with the CI App's
-  token so that `release.yml` starts. Run it with `gh workflow run tag.yml -R tnoff/duckdb-httpfs`.
-- **Upstream watch** (`upstream-watch.yml`, weekly): fails, and so pings Discord through `notify-failure.yml`, if
-  upstream's release branch has commits past `.fork-base`, or if DuckDB's latest release is newer than `.duckdb-version`.
-  The summary lists the upstream commits and the files both sides changed, which is where conflicts will be.
-- **Scheduled** (`scheduled.yml`, weekly): Renovate, limited by `renovate.json` to the workflow pins, and a dry-run
-  branch cleanup. The C++ and the submodules are deliberately not managed, so the code stays "upstream's release
-  branch plus our filesystem". Nothing automerges.
-- **Mirror** and **Notify on failure**: the fleet's GitLab mirror dispatch and Discord alert for non-PR failures.
+  token so that `release.yml` starts, and asks fleet-mirror to push the tag. Run it with `gh workflow run tag.yml -R tnoff/duckdb-httpfs`.
+- **Scheduled** (`scheduled.yml`, weekly, or by hand): three jobs, and a manual run does Renovate only unless you opt in to the
+  others (`gh workflow run scheduled.yml -R tnoff/duckdb-httpfs -f upstream_watch=true`).
+  - *Renovate*, limited by `renovate.json` to the workflow pins. The C++ and the submodules are deliberately not managed, so
+    the code stays "upstream's release branch plus our filesystem". Nothing automerges.
+  - *Branch cleanup*, a dry run.
+  - *Upstream watch*: fails, and so pings Discord through `notify-failure.yml`, if upstream's release branch has commits past
+    `.fork-base`, or if DuckDB's latest release is newer than `.duckdb-version`. The summary lists the upstream commits and
+    the files both sides changed, which is where conflicts will be.
+- **Notify on failure** (`notify-failure.yml`): the fleet's Discord alert for non-PR failures.
 
 ## Verifying a release
 

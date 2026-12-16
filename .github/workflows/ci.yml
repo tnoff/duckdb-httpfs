@@ -1,9 +1,10 @@
 name: CI
 
-# Pull-request checks for the fork. `CI result` is the one required status check (see tnoff/terraform
-# infra/repos.tf). Smaller than upstream's CI on purpose: upstream's pipeline builds every platform
-# for DuckDB's distribution and its integration tests need MinIO; the extension here is tested by
-# test/unittest/oci/ against a mock OCI server that verifies request signatures. See FORK.md.
+# Pull-request checks for the fork. One file per concern (this, cd.yml, scheduled.yml, plus the release pair
+# build.yml / release.yml / tag.yml), and `CI result` is the one required status check (see tnoff/terraform
+# infra/repos.tf). Smaller than upstream's CI on purpose: upstream's pipeline builds every platform for DuckDB's
+# distribution and its integration tests need MinIO; the extension here is tested by test/unittest/oci/ against a
+# mock OCI server that verifies request signatures. See FORK.md.
 
 on:
   pull_request:
@@ -16,40 +17,120 @@ permissions:
   contents: read
 
 jobs:
-  # One target, linux_amd64: the arm64 build is made on release, where the time is spent once.
+
+  # Decides which checks a PR needs, from the files it changes.
+  #
+  #   code       anything that is not known prose. A deny-list on purpose: this tree is upstream's plus ours, and a
+  #              merge from upstream can add files anywhere, so only files known to be prose let a PR skip the
+  #              build. Prose: the root *.md pages, docs/, techdocs/, mkdocs.yml, catalog-info.yaml, renovate.json
+  #              and the two upstream-watch markers (.fork-base, .fork-branch).
+  #   workflows  .github/
+  #
+  # The secret scan is not gated: a committed token is exactly what a docs-only PR can carry.
+  #
+  # This MUST stay a job-level `if:` on the jobs below and never become a workflow-level `paths:` filter. The branch
+  # ruleset requires the `CI result` context; `paths` stops the whole workflow, so that context never reports at
+  # all -- and a required check that never reports blocks the PR forever, where a SKIPPED job scores as success.
+  #
+  # An empty diff runs everything. A git error fails this job (set -e), which fails `CI result`: the PR is blocked
+  # rather than quietly skipped.
+  changes:
+    name: Detect what changed
+    runs-on: ubuntu-26.04
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+      workflows: ${{ steps.filter.outputs.workflows }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Filter
+        id: filter
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --quiet origin "${BASE_REF}"
+          FILES="$(git diff --name-only "origin/${BASE_REF}...HEAD")"
+          echo "changed files:"
+          printf '%s\n' "${FILES}" | sed -n 's/^/  /p'
+
+          code=false
+          workflows=false
+          if [ -z "${FILES}" ]; then
+            code=true
+            workflows=true
+          else
+            if printf '%s\n' "${FILES}" \
+                | grep -vqE '^([^/]+\.md|docs/.*|techdocs/.*|mkdocs\.yml|catalog-info\.yaml|renovate\.json|\.fork-base|\.fork-branch)$'; then
+              code=true
+            fi
+            if printf '%s\n' "${FILES}" | grep -qE '^\.github/'; then
+              workflows=true
+            fi
+          fi
+          echo "code: ${code}"
+          echo "workflows: ${workflows}"
+          {
+            echo "code=${code}"
+            echo "workflows=${workflows}"
+          } >> "$GITHUB_OUTPUT"
+
+  # Secret scan and workflow contracts in one job (composite actions, so one runner and one checkout).
+  #
+  # The scan always runs. The contracts check runs when a workflow changed: it catches a `uses:` whose inputs or
+  # secrets no longer match the pinned callee. That mismatch fails the calling workflow at STARTUP -- no job is
+  # created, no check reports, and no `workflow_run` event fires -- so nothing else would show it.
+  checks:
+    name: Secrets and workflow contracts
+    needs: changes
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Scan for secrets
+        uses: tnoff/github-workflows/actions/trufflehog@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-trufflehog-v1.0.0
+
+      - name: Check workflow contracts
+        if: needs.changes.outputs.workflows == 'true'
+        uses: tnoff/github-workflows/actions/check-workflow-contracts@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-check-workflow-contracts-v1.0.0
+
+  # One target, linux_amd64: the arm64 build is made on release, where the time is spent once. A cold build takes
+  # about an hour, so a docs-only PR skipping it is the point of the filter above.
   build:
     name: Build and test
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     uses: ./.github/workflows/build.yml
     with:
       targets: '[{"arch": "linux_amd64", "runner": "ubuntu-24.04"}]'
 
-  contracts:
-    name: Workflow contracts
-    uses: tnoff/github-workflows/.github/workflows/check-workflow-contracts.yml@adea087c43d56fd13d5b1abf2d5f2ba3e695784d  # check-workflow-contracts-v1.0.0
-
-  secrets:
-    name: Scan for secrets
-    uses: tnoff/github-workflows/.github/workflows/trufflehog.yml@dd119a7430da418835d5d6891130b5fc4951976b  # trufflehog-v1.0.4
-
   # The stable name for the ruleset to require; see the playball and terraform-provider-github forks.
   result:
     name: CI result
+    # Requiring the individual jobs by name does not gate anything: GitHub scores a `skipped` required check as
+    # SUCCESS. This job always runs and its name never changes.
     if: always()
-    needs: [build, contracts, secrets]
+    needs: [changes, checks, build]
     runs-on: ubuntu-26.04
-    permissions:
-      contents: read
     steps:
       - name: Summarise
         run: |
-          echo "build:     ${{ needs.build.result }}"
-          echo "contracts: ${{ needs.contracts.result }}"
-          echo "secrets:   ${{ needs.secrets.result }}"
+          echo "changes: ${{ needs.changes.result }}"
+          echo "checks:  ${{ needs.checks.result }}"
+          echo "build:   ${{ needs.build.result }}"
+
       - name: Fail if any job failed
+        # `skipped` is deliberately allowed: a PR that changes only prose skips the build.
         if: >-
-          needs.build.result == 'failure' || needs.build.result == 'cancelled' ||
-          needs.contracts.result == 'failure' || needs.contracts.result == 'cancelled' ||
-          needs.secrets.result == 'failure' || needs.secrets.result == 'cancelled'
+          needs.changes.result == 'failure' || needs.changes.result == 'cancelled' ||
+          needs.checks.result == 'failure' || needs.checks.result == 'cancelled' ||
+          needs.build.result == 'failure' || needs.build.result == 'cancelled'
         run: |
           echo "::error::One or more CI jobs did not pass."
           exit 1

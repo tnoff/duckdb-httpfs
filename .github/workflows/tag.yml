@@ -67,3 +67,13 @@ jobs:
             echo "### Tagged \`${tag}\`"
             echo "Commit ${GITHUB_SHA}. The Release workflow starts from the tag."
           } >> "${GITHUB_STEP_SUMMARY}"
+
+      # The old mirror.yml also fired on tag pushes, because a release tag is created after the merge that triggered
+      # the branch run and would otherwise wait for the hourly sweep. The tag is made here, so ask for the mirror here.
+      # It never fails the run (fail_on_error defaults false); the sweep backstops a dropped dispatch.
+      - name: Mirror to GitLab
+        if: ${{ !cancelled() }}
+        uses: tnoff/github-workflows/actions/mirror-dispatch@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-mirror-dispatch-v1.0.0
+        with:
+          app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
+          app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
