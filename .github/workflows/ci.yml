@@ -36,7 +36,8 @@ jobs:
   # rather than quietly skipped.
   changes:
     name: Detect what changed
-    runs-on: ubuntu-26.04
+    # 1 vCPU runner, listed at about a third of the per-minute rate: this job only reads a git diff or aggregates results (docker-apps#1872).
+    runs-on: ubuntu-slim
     outputs:
       code: ${{ steps.filter.outputs.code }}
       workflows: ${{ steps.filter.outputs.workflows }}
@@ -117,7 +118,8 @@ jobs:
     # SUCCESS. This job always runs and its name never changes.
     if: always()
     needs: [changes, checks, build]
-    runs-on: ubuntu-26.04
+    # 1 vCPU runner, listed at about a third of the per-minute rate: this job only reads a git diff or aggregates results (docker-apps#1872).
+    runs-on: ubuntu-slim
     steps:
       - name: Summarise
         run: |
