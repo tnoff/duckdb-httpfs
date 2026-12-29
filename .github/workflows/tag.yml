@@ -73,7 +73,7 @@ jobs:
       # It never fails the run (fail_on_error defaults false); the sweep backstops a dropped dispatch.
       - name: Mirror to GitLab
         if: ${{ !cancelled() }}
-        uses: tnoff/github-workflows/actions/mirror-dispatch@51df9b52fd0599b867223e1c3a43c19ae4ee2391  # action-mirror-dispatch-v1.0.1
+        uses: tnoff/github-workflows/actions/mirror-dispatch@9db1100b7ef5d23894d185defefec95d3d12bbda  # action-mirror-dispatch-v1.0.2
         with:
           app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
           app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
